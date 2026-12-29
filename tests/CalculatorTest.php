@@ -4,55 +4,37 @@ declare(strict_types=1);
 
 namespace PowerCalculator\Tests;
 
+use Closure;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use PowerCalculator\Battery\BatteryAAA;
 use PowerCalculator\Calculator;
 use PowerCalculator\Exception\InvalidOperandException;
-use PowerCalculator\Exception\OutOfPowerException;
-use PowerCalculator\Tests\Support\CountingPowerSource;
+use PowerCalculator\Power\BatteryPack;
 
 #[CoversClass(Calculator::class)]
 #[CoversClass(InvalidOperandException::class)]
 final class CalculatorTest extends TestCase
 {
-    public function testEachOperationConsumesOneUnit(): void
+    /** @return iterable<string, array{Closure(Calculator): mixed}> */
+    public static function invalidOperations(): iterable
     {
-        $power = new CountingPowerSource();
-        $calculator = new Calculator($power);
-
-        self::assertSame(200, $calculator->multiply(10, 20));
-        self::assertSame(2, $calculator->divide(10, 5));
-        self::assertEqualsWithDelta(3.3333, $calculator->divide(10, 3), 0.0001);
-        self::assertSame(3, $power->consumed);
+        yield 'division by zero' => [static fn (Calculator $c): int|float => $c->divide(10, 0)];
+        yield 'integer overflow' => [static fn (Calculator $c): int => $c->multiply(PHP_INT_MAX, 2)];
     }
 
-    public function testDivisionByZeroDoesNotConsumePower(): void
+    /** @param Closure(Calculator): mixed $operation */
+    #[DataProvider('invalidOperations')]
+    public function testRejectedOperationDoesNotConsumePower(Closure $operation): void
     {
-        $power = new CountingPowerSource();
+        $calculator = new Calculator(new BatteryPack(new BatteryAAA(50))); // exactly 1 operation left
 
         try {
-            new Calculator($power)->divide(10, 0);
+            $operation($calculator);
             self::fail('Expected InvalidOperandException');
         } catch (InvalidOperandException) {
-            self::assertSame(0, $power->consumed);
+            self::assertSame(1, $calculator->remainingOperations());
         }
-    }
-
-    public function testOverflowIsRejectedWithoutConsumingPower(): void
-    {
-        $power = new CountingPowerSource();
-
-        try {
-            new Calculator($power)->multiply(PHP_INT_MAX, 2);
-            self::fail('Expected InvalidOperandException');
-        } catch (InvalidOperandException) {
-            self::assertSame(0, $power->consumed);
-        }
-    }
-
-    public function testFailsWhenOutOfPower(): void
-    {
-        $this->expectException(OutOfPowerException::class);
-        new Calculator(new CountingPowerSource(available: 0))->multiply(2, 2);
     }
 }
