@@ -1,0 +1,26 @@
+{
+    "name": "vlasuk/power-calculator",
+    "description": "Battery-powered calculator: replaceable batteries, extensible battery types.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": "^8.5"
+    },
+    "require-dev": {
+        "phpstan/phpstan": "^2.0",
+        "phpunit/phpunit": "^12.0"
+    },
+    "autoload": {
+        "psr-4": { "PowerCalculator\\": "src/" }
+    },
+    "autoload-dev": {
+        "psr-4": { "PowerCalculator\\Tests\\": "tests/" }
+    },
+    "scripts": {
+        "demo": "php public/index.php",
+        "test": "phpunit",
+        "stan": "phpstan analyse --no-progress",
+        "check": ["@stan", "@test"]
+    },
+    "config": { "sort-packages": true }
+}

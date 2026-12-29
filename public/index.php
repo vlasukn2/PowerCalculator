@@ -1,108 +1,45 @@
 <?php
 
-interface Battery
-{
-    public function hasCharge(): bool;
+declare(strict_types=1);
 
-    public function act(): void;
+use PowerCalculator\Battery\BatteryAA;
+use PowerCalculator\Battery\BatteryAAA;
+use PowerCalculator\Calculator;
+use PowerCalculator\Exception\InvalidOperandException;
+use PowerCalculator\Exception\OutOfPowerException;
+use PowerCalculator\Power\BatteryPack;
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+if (PHP_SAPI !== 'cli') {
+    header('Content-Type: text/plain; charset=utf-8');
 }
 
-abstract class BatteryBase implements Battery
-{
-    protected const int OPERATION_COST = 100;
-    public function __construct(private int $charge = 100)
-    {
-
-    }
-
-    public function hasCharge(): bool
-    {
-        return $this->charge >= static::OPERATION_COST;
-    }
-
-    public function act(): void
-    {
-        $this->charge -= static::OPERATION_COST;
-    }
-}
-class BatteryAA extends BatteryBase
-{
-    protected const int OPERATION_COST = 25;
-}
-
-class BatteryAAA extends BatteryBase
-{
-    const int OPERATION_COST = 50;
-}
-
-class Pack
-{
-    /** @var Battery[]  */
-    private array $storage = [];
-
-    public function addBattery(Battery $battery): void
-    {
-        $this->storage[] = $battery;
-    }
-
-    public function deduct(): void
-    {
-        foreach ($this->storage as $battery) {
-            if ($battery->hasCharge()) {
-                $battery->act();
-                return;
-            }
-        }
-
-        throw new RuntimeException('Battery is empty');
-    }
-}
-
-readonly class  Calculator
-{
-    public function __construct(private Pack $battery)
-    {
-
-    }
-
-    public function multiply(int $arg1, int $arg2): int
-    {
-        $this->deduct();
-        return $arg1 * $arg2;
-    }
-
-    public function divide(int $arg1, int $arg2): float|int
-    {
-        $this->deduct();
-        if ($arg2 === 0) {
-            throw new RuntimeException('Division by zero, please replace second argument');
-        }
-        return $arg1 / $arg2;
-    }
-
-    private function deduct(): void
-    {
-        $this->battery->deduct();
-    }
-}
-
-$pack = new Pack();
-$pack->addBattery(new BatteryAA());
-$pack->addBattery(new BatteryAAA());
-
+// AA powers 4 operations, AAA powers 2. The 7th operation runs out of power,
+// the depleted batteries are swapped for fresh ones and the operation is repeated.
+$pack = new BatteryPack(new BatteryAA(), new BatteryAAA());
 $calculator = new Calculator($pack);
 
-$resultMult = $calculator->multiply(10, 20);
-echo $resultMult . "\n";
-$resultDiv = $calculator->divide(10, 3);
-echo $resultDiv . "\n";
-$resultDiv = $calculator->divide(10, 5);
-echo $resultDiv . "\n";
-$resultDiv = $calculator->divide(10, 5);
-echo $resultDiv . "\n";
-$resultDiv = $calculator->divide(10, 5);
-echo $resultDiv . "\n";
-$resultDiv = $calculator->divide(10, 5);
-echo $resultDiv . "\n";
-$resultDiv = $calculator->divide(10, 5);
-echo $resultDiv . "\n";
+/** @var list<array{string, Closure(): (int|float)}> $operations */
+$operations = [
+    ['10 * 20', static fn (): int => $calculator->multiply(10, 20)],
+    ['10 / 3', static fn (): int|float => $calculator->divide(10, 3)],
+    ['10 / 0', static fn (): int|float => $calculator->divide(10, 0)],
+    ...array_fill(0, 5, ['10 / 5', static fn (): int|float => $calculator->divide(10, 5)]),
+];
+
+foreach ($operations as [$label, $operation]) {
+    try {
+        printf("%-8s = %s\n", $label, $operation());
+    } catch (InvalidOperandException $e) {
+        printf("%-8s ! %s (no charge used)\n", $label, $e->getMessage());
+    } catch (OutOfPowerException $e) {
+        printf("%-8s ! %s\n", $label, $e->getMessage());
+        $removed = $pack->ejectDepleted();
+        $pack->insert(new BatteryAA());
+        printf("           replaced %d batteries with a fresh AA\n", count($removed));
+        printf("%-8s = %s\n", $label, $operation());
+    }
+}
+
+printf("\nOperations left: %d\n", $calculator->remainingOperations());
